@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Специальности</title>
+</head>
+<body style="background: #e6f0fa; margin: 20px; font-family: sans-serif;">
+    <h3>Специальности (группа + код специальности)</h3>
+    
+    <div>
+        <input type="text" id="nameInp" placeholder="Специальность">
+        <input type="text" id="groupInp" placeholder="Группа">
+        <input type="text" id="codeInp" placeholder="Код специальности">
+        <button id="addBtn">Добавить</button>
+        <button id="resetBtn">Сброс</button>
+    </div>
+    
+    <br>
+    
+    <table border="1" cellpadding="5" cellspacing="0" style="background: white;">
+        <thead>
+            <tr><th>Специальность</th><th>Группа</th><th>Код специальности</th><th></th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+    </table>
+    <div id="emptyMsg">(пусто)</div>
+
+<script>
+    const STORAGE_KEY = 'specs';
+    // Пустой массив по умолчанию — без примеров
+    const DEFAULT = [];
+
+    let items = [];
+    let editCell = null;
+
+    const tbody = document.getElementById('tbody');
+    const emptyMsg = document.getElementById('emptyMsg');
+    const nameInp = document.getElementById('nameInp');
+    const groupInp = document.getElementById('groupInp');
+    const codeInp = document.getElementById('codeInp');
+
+    function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); }
+    function load() {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+            try { items = JSON.parse(raw); if (!Array.isArray(items)) items = []; }
+            catch(e) { items = []; }
+        }
+        if (!items.length) items = DEFAULT.map(x => ({...x}));
+    }
+    function reset() { items = DEFAULT.map(x => ({...x})); cancelEdit(); save(); render(); }
+    
+    function cancelEdit() { editCell = null; render(); }
+    
+    function saveEdit(row, field, val) {
+        let trimmed = val.trim();
+        if (field === 'name' && trimmed === '') { alert('Название не может быть пустым'); cancelEdit(); return; }
+        if (field === 'name' && items.some((it, i) => i !== row && it.name.toLowerCase() === trimmed.toLowerCase())) {
+            alert('Дубликат'); cancelEdit(); return;
+        }
+        if (field === 'group') trimmed = trimmed || '—';
+        if (field === 'code') trimmed = trimmed || '—';
+        items[row][field] = trimmed;
+        cancelEdit();
+        save();
+        render();
+    }
+    
+    function startEdit(row, field) {
+        if (editCell && (editCell.row !== row || editCell.field !== field)) cancelEdit();
+        if (editCell) return;
+        editCell = { row, field };
+        render();
+        setTimeout(() => {
+            const inp = document.querySelector(`.edit-input[data-row="${row}"][data-field="${field}"]`);
+            if (inp) { inp.focus(); inp.select(); }
+        }, 10);
+    }
+    
+    function del(row) { if (editCell && editCell.row === row) cancelEdit(); items.splice(row, 1); save(); render(); }
+    
+    function add() {
+        let name = nameInp.value.trim();
+        let group = groupInp.value.trim() || '—';
+        let code = codeInp.value.trim() || '—';
+        if (!name) { alert('Введите название'); return; }
+        if (items.some(i => i.name.toLowerCase() === name.toLowerCase())) { alert('Уже есть'); return; }
+        cancelEdit();
+        items.push({ name, group, code });
+        save();
+        render();
+        nameInp.value = groupInp.value = codeInp.value = '';
+        nameInp.focus();
+    }
+    
+    function render() {
+        if (!items.length) { tbody.innerHTML = ''; emptyMsg.style.display = 'block'; return; }
+        emptyMsg.style.display = 'none';
+        let html = '';
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            const isEdit = (editCell && editCell.row === i);
+            
+            const nameCell = isEdit && editCell.field === 'name' 
+                ? `<input class="edit-input" data-row="${i}" data-field="name" value="${escape(it.name)}"> <button class="saveBtn" data-row="${i}" data-field="name">✔</button> <button class="cancelBtn">✘</button>`
+                : `<span class="editable" data-action="edit" data-row="${i}" data-field="name">${escape(it.name)}</span>`;
+            
+            const groupCell = isEdit && editCell.field === 'group'
+                ? `<input class="edit-input" data-row="${i}" data-field="group" value="${escape(it.group)}"> <button class="saveBtn" data-row="${i}" data-field="group">✔</button> <button class="cancelBtn">✘</button>`
+                : `<span class="editable" data-action="edit" data-row="${i}" data-field="group">${escape(it.group)}</span>`;
+            
+            const codeCell = isEdit && editCell.field === 'code'
+                ? `<input class="edit-input" data-row="${i}" data-field="code" value="${escape(it.code)}"> <button class="saveBtn" data-row="${i}" data-field="code">✔</button> <button class="cancelBtn">✘</button>`
+                : `<span class="editable" data-action="edit" data-row="${i}" data-field="code">${escape(it.code)}</span>`;
+            
+            html += `<tr>
+                <td>${nameCell}</td>
+                <td>${groupCell}</td>
+                <td>${codeCell}</td>
+                <td><button class="delBtn" data-row="${i}">Удалить</button></td>
+            </tr>`;
+        }
+        tbody.innerHTML = html;
+    }
+    
+    function escape(s) { return String(s).replace(/[&<>]/g, function(m){ if(m==='&') return '&amp;'; if(m==='<') return '&lt;'; return '&gt;'; }); }
+    
+    function handleClick(e) {
+        let t = e.target;
+        if (t.classList.contains('delBtn')) { del(parseInt(t.dataset.row)); return; }
+        if (t.classList.contains('editable')) {
+            let row = parseInt(t.dataset.row), field = t.dataset.field;
+            if (!isNaN(row) && field) startEdit(row, field);
+            return;
+        }
+        if (t.classList.contains('saveBtn')) {
+            let row = parseInt(t.dataset.row), field = t.dataset.field;
+            let inp = document.querySelector(`.edit-input[data-row="${row}"][data-field="${field}"]`);
+            if (inp) saveEdit(row, field, inp.value);
+            return;
+        }
+        if (t.classList.contains('cancelBtn')) { cancelEdit(); return; }
+    }
+    
+    function handleKey(e) {
+        if (editCell && document.activeElement && document.activeElement.classList.contains('edit-input')) {
+            if (e.key === 'Enter') {
+                let inp = document.activeElement;
+                let row = parseInt(inp.dataset.row), field = inp.dataset.field;
+                if (!isNaN(row) && field) saveEdit(row, field, inp.value);
+                e.preventDefault();
+            }
+            if (e.key === 'Escape') { cancelEdit(); e.preventDefault(); }
+            return;
+        }
+        if (e.target === nameInp || e.target === groupInp || e.target === codeInp) {
+            if (e.key === 'Enter') { add(); e.preventDefault(); }
+        }
+    }
+    
+    document.addEventListener('click', (e) => {
+        if (editCell && !e.target.closest('.edit-input') && !e.target.classList.contains('saveBtn') && !e.target.classList.contains('cancelBtn') && !e.target.classList.contains('editable')) {
+            cancelEdit();
+        }
+    });
+    
+    document.getElementById('addBtn').onclick = add;
+    document.getElementById('resetBtn').onclick = reset;
+    document.querySelector('table').addEventListener('click', handleClick);
+    document.addEventListener('keydown', handleKey);
+    
+    load();
+    render();
+</script>
+</body>
+</html>
